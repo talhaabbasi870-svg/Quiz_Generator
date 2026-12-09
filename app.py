@@ -3,21 +3,34 @@ import os
 import streamlit as st
 from openai import OpenAI
 
+DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+
 st.set_page_config(page_title="AI Quiz Generator", page_icon="🧠", layout="centered")
 st.title("AI Quiz Generator")
-st.caption("Generate multiple-choice quizzes from any topic using the Grok API.")
+st.caption("Generate multiple-choice quizzes from any topic using `openai/gpt-oss-120b`.")
 
-api_key = os.getenv("XAI_API_KEY") or st.text_input(
-    "xAI API Key (`XAI_API_KEY`)",
-    type="password",
-    help="Set XAI_API_KEY in your environment or paste a key from console.x.ai.",
+api_key = (
+    os.getenv("GROQ_API_KEY")
+    or os.getenv("OPENAI_API_KEY")
+    or st.text_input(
+        "API Key (`GROQ_API_KEY`)",
+        type="password",
+        help="Set GROQ_API_KEY in your environment or paste your API key.",
+    )
 )
 
-model_name = os.getenv("GROK_MODEL") or st.text_input(
-    "Model",
-    value="grok-4.7",
-    help="xAI API model ID (e.g., grok-4.7 or grok-4.3).",
-)
+with st.expander("Endpoint & Model Settings"):
+    base_url = st.text_input(
+        "Base URL",
+        value=os.getenv("LLM_BASE_URL") or DEFAULT_BASE_URL,
+        help="OpenAI-compatible endpoint URL (default: Groq).",
+    )
+    model_name = st.text_input(
+        "Model",
+        value=os.getenv("LLM_MODEL") or DEFAULT_MODEL,
+        help="Model identifier to use for generation.",
+    )
 
 col1, col2 = st.columns(2)
 with col1:
@@ -28,12 +41,18 @@ with col2:
 difficulty = st.selectbox("Difficulty", ["Beginner", "Intermediate", "Advanced"])
 
 
-def generate_quiz(client: OpenAI, model: str, quiz_topic: str, count: int, level: str) -> list[dict]:
+def generate_quiz(
+    client: OpenAI,
+    model: str,
+    quiz_topic: str,
+    count: int,
+    level: str,
+) -> list[dict]:
     system_prompt = (
         "You are a quiz generator. Return ONLY valid JSON matching this schema: "
         '{"questions": [{"question": str, "options": [str, str, str, str], '
         '"answer_index": int, "explanation": str}]}. '
-        "answer_index must be 0, 1, 2, or 3."
+        "answer_index must be an integer from 0 to 3, and options must contain 4 distinct strings."
     )
     user_prompt = (
         f"Create {count} {level.lower()} multiple-choice questions about: {quiz_topic}."
@@ -62,11 +81,13 @@ if st.button("Generate Quiz", type="primary"):
         st.error("Please provide an API key first.")
     elif not topic.strip():
         st.error("Please enter a quiz topic.")
+    elif not model_name.strip():
+        st.error("Please specify a model name.")
     else:
         try:
             client = OpenAI(
-                api_key=api_key,
-                base_url="https://api.x.ai/v1",
+                api_key=api_key.strip(),
+                base_url=base_url.strip(),
             )
             with st.spinner("Generating quiz..."):
                 st.session_state["quiz"] = generate_quiz(
@@ -103,7 +124,7 @@ if quiz_data:
             explanation = item.get("explanation", "")
             picked = user_answers.get(idx)
 
-            if 0 <= correct_idx < len(options):
+            if isinstance(correct_idx, int) and 0 <= correct_idx < len(options):
                 correct_option = options[correct_idx]
                 if picked == correct_option:
                     score += 1
